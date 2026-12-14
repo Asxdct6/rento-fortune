@@ -38,7 +38,7 @@ npm start     # 启动服务并访问 http://localhost:3000
 
 ## 账号
 
-要登录才能玩：注册后等管理员在 `/admin` 审核通过。生产环境的管理员用环境变量 `RENTO_ADMIN_USERNAME`、`RENTO_ADMIN_PASSWORD` 指定（自动部署时填在仓库的 Actions secrets 里）；本地开发时第一个注册的人自动成为管理员。账号存在 `DATA_DIR/accounts.json`（默认 `data/`，Docker 里是卷 `rento-data` 挂在 `/app/data`），备份方法见 [DEPLOY.md](./DEPLOY.md#账号与数据)。
+要登录才能玩：注册后等管理员在 `/admin` 审核通过。生产环境的管理员用环境变量 `RENTO_ADMIN_USERNAME`、`RENTO_ADMIN_PASSWORD` 指定（双机部署沿用现有管理员，详见[滚动发布](.github/ci/README.md)）；本地开发时第一个注册的人自动成为管理员。账号存在 `DATA_DIR/accounts.json`（默认 `data/`，Docker 里是卷 `rento-data` 挂在 `/app/data`），备份方法见 [DEPLOY.md](./DEPLOY.md#账号与数据)。
 
 大厅列出所有公开房间；私密房间只能凭房间码进。房间没有真人就关闭，对局中所有真人连续 10 回合没操作也会关闭。
 

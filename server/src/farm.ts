@@ -297,6 +297,14 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     };
     socket.on('disconnect',()=>leave(id));
     socket.use(([event,...args],next)=>{
+      if(process.env.FARM_QUORUM_DIR && ['room:create','room:join','game:start'].includes(event)){
+        const drain=fs.statSync(path.join(process.env.FARM_QUORUM_DIR,'drain-'+game),{throwIfNoEntry:false});
+        if(drain && Date.now()-drain.mtimeMs<300000){
+          const reply=args.at(-1);
+          if(typeof reply==='function')reply({ok:false,error:'游戏正在更新，请稍后重试'});
+          return;
+        }
+      }
       if(!workers.size || event==='net:ping' || event===listing || event==='maps:list')return next();
       const code=typeof args[0]?.roomCode==='string'?args[0].roomCode.trim().toUpperCase():'';
       const ack=typeof args.at(-1)==='function'?args.pop():undefined;

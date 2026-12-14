@@ -1,16 +1,10 @@
-name: Build and deploy by node
+name: Build and roll out rento to the pair
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      node:
-        description: 'Target node ID, blank for all configured nodes'
-        type: string
-        required: false
-
 permissions:
   contents: read
 
@@ -21,33 +15,23 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
     permissions:
-      # Pushes the built client files to the `cdn` branch, which jsDelivr serves.
       contents: write
-
+      packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-
-      - name: Validate and select nodes
-        id: plan
-        env:
-          DEPLOY_NODES: ${{ vars.DEPLOY_NODES }}
-          HAS_NODE2: ${{ secrets.NODE2_DEPLOY != '' }}
-          TARGET_NODE: ${{ inputs.node }}
-        run: |
-          node --test .github/ci/plan.test.mjs
-          node .github/ci/plan.mjs rento >> "$GITHUB_OUTPUT"
+          cache: npm
+      - name: Exercise deployment failure paths
+        run: bash .github/ci/test-roll.sh
 
       - name: Install dependencies
         run: npm ci
@@ -94,54 +78,41 @@ jobs:
             curl -fsS -o /dev/null --max-time 60 "${BASE}${f}" || echo "::warning::jsDelivr warm-up failed for ${f}"
           done
 
-      - name: Package once without node credentials
-        run: bash .github/ci/package.sh "$GITHUB_SHA"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rento-production
-          path: bundle.tar.gz
-          retention-days: 2
-          compression-level: 0
-          if-no-files-found: error
+      - name: Build once and publish immutable image
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash .github/ci/image.sh rento
 
   deploy:
     needs: build
-    name: Deploy rento / ${{ matrix.id }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
-    env:
-      NODE_ID: ${{ matrix.id }}
-      ROLES: ${{ matrix.games }}
-      REVISION: ${{ github.sha }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: rento-production
-      - name: Connect to selected node
+      - name: Configure both pinned SSH targets
         env:
-          DEPLOY_HOST: ${{ matrix.id == 'primary' && secrets.DEPLOY_HOST || '' }}
-          DEPLOY_USER: ${{ matrix.id == 'primary' && secrets.DEPLOY_USER || '' }}
-          DEPLOY_SSH_KEY: ${{ matrix.id == 'primary' && secrets.DEPLOY_SSH_KEY || '' }}
-          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
-          NODE_CONFIG: ${{ secrets[matrix.config] }}
+          NODE1_DEPLOY: ${{ secrets.NODE1_DEPLOY }}
+          NODE2_DEPLOY: ${{ secrets.NODE2_DEPLOY || secrets.SUCHAN }}
         run: bash .github/ci/ssh.sh
-      - name: Configure original admin only on primary
-        if: matrix.id == 'primary'
+      - name: Retrieve the exact tested image by digest
         env:
-          RENTO_ADMIN_USERNAME: ${{ secrets.RENTO_ADMIN_USERNAME }}
-          RENTO_ADMIN_PASSWORD: ${{ secrets.RENTO_ADMIN_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ needs.build.outputs.ref }}
         run: |
-          printf "RENTO_ADMIN_USERNAME='%s'\nRENTO_ADMIN_PASSWORD='%s'\n" "$RENTO_ADMIN_USERNAME" "$RENTO_ADMIN_PASSWORD" |
-            ssh game-target 'set -e; umask 077; mkdir -p /opt/rento-fortune/deploy; cd /opt/rento-fortune/deploy; cat > .env.new; mv .env.new .env'
-      - name: Deploy and verify revision, health and game endpoints
-        run: |
-          bash .github/ci/push.sh rento
-          echo "Verified $NODE_ID · $ROLES · $REVISION" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$REF"
+          id=$(docker image inspect --format '{{.Id}}' "$REF")
+          docker save "$id" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+          echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
+          echo "ARCHIVE=$RUNNER_TEMP/image.tar.gz" >> "$GITHUB_ENV"
+      - name: Roll out rento to N2 then N1 with rollback
+        run: bash .github/ci/roll.sh rento
