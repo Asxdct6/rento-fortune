@@ -2,7 +2,38 @@ import fs from 'node:fs';
 import {verify} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 
+// Both nodes keep a locally configured owner. Neither can promote itself
+// on a timeout. Only an offline, coordinated config change moves ownership.
+function fixed(config,change){
+  const {leader,term,previous=0}=config.fixedOwner;
+  const ids=new Set(config.nodes.map(n=>n.id));
+  if(config.nodes.length!==2 || ids.size!==2 || !ids.has(leader) || !ids.has(config.id) ||
+     !Number.isSafeInteger(term) || term<1 || !Number.isSafeInteger(previous) ||
+     previous<0 || previous>=term || config.etcd)throw Error('Invalid two-node ownership');
+  const file=config.leaseDir+'/lease.json';
+  if(fs.existsSync(file)){
+    const old=JSON.parse(fs.readFileSync(file,'utf8'));
+    if(old.id!==config.id || old.term>term || (old.term===term && old.leader!==leader))
+      throw Error('Conflicting ownership; check the current data term');
+  }
+  let deadline=0,until=0;
+  const live=()=>performance.now()<deadline && Date.now()<until;
+  function refresh(){
+    const from=Date.now();
+    const next={id:config.id,leader,term,previous,from,until:from+30000,mode:'pair'};
+    fs.writeFileSync(file+'.next',JSON.stringify(next),{mode:0o600,flush:true});
+    fs.renameSync(file+'.next',file);
+    deadline=performance.now()+30000;
+    until=next.until;
+  }
+  // The gateway initializes its connection pool after constructing this module.
+  queueMicrotask(()=>{change(leader);refresh()});
+  setInterval(refresh,5000);
+  return {live,control:(_req,res)=>res.writeHead(404).end()};
+}
+
 export function leases(config,change){
+  if(Object.hasOwn(config,'fixedOwner'))return fixed(config,change);
   const file=config.leaseDir+'/lease.json';
   let current=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):null;
   let deadline=0,enabled=false;

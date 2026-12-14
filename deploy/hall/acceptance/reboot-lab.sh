@@ -28,6 +28,7 @@ save('state.json',{leader:'N1',term:1,seen:0})
 for(const i of [1,2]){
  const root='n'+i;
  const cfg={id:'N'+i,nodes,leaseDir:d+'/'+root,publicKey:fs.readFileSync(d+'/public.pem','utf8'),backendCert:cert,upstreamPort:42303-i,offset:39299+i, pokerPort:42300+i*10,rentoPort:42301+i*10};
+ if(process.env.HALL_PAIR==='1')cfg.fixedOwner={leader:'N1',term:1};
  save(root+'/node.json',cfg)
  for(const game of ['rento','holdem']){
    fs.mkdirSync(d+'/'+root+'/'+game,{recursive:true});
@@ -44,14 +45,34 @@ trap 'kill $pids 2>/dev/null || true' EXIT
 for i in 1 2;do
  (cd "$d/n$i" && exec node gateway.mjs) >"$d/n$i.log" 2>&1 &
  pid=$!;pids="$pids $pid"
- if [ "$i" = 1 ]; then export FRONT=$pid; fi
+ if [ "$i" = 1 ]; then export FRONT=$pid;else export SECOND=$pid; fi
  (cd rento && HALL_CONFIG="$d/n$i/rento.cfg" PORT=423${i}1 RENTO_PUBLIC_PORT=3001 exec node "$root/role.mjs" rento server/dist/server/src/index.js) >"$d/r$i.log" 2>&1 &
  pids="$pids $!"
- if [ "$i" = 1 ];then export RP=$!;fi
+ if [ "$i" = 1 ];then export RP=$!;else export SECOND_R=$!;fi
  (cd holdem && HALL_CONFIG="$d/n$i/holdem.cfg" PORT=423${i}0 exec node "$root/role.mjs" holdem server/dist/index.js) >"$d/h$i.log" 2>&1 &
  pids="$pids $!"
- if [ "$i" = 1 ];then export HP=$!;fi
+ if [ "$i" = 1 ];then export HP=$!;else export SECOND_H=$!;fi
 done
+if [ "${HALL_PAIR:-}" = 1 ];then
+ sleep 8
+ for i in 1 2; do
+  test "$(curl --noproxy '*' --cacert "$TLS_CERT_FILE" -s -o /dev/null -w '%{http_code}' -X POST "https://127.0.0.1:4230$i/_hall/lease")" = 404
+ done
+ node reboot-check.mjs "$d"
+ (cd rento && HALL_CONFIG="$d/n2/rento.cfg" PORT=42321 RENTO_PUBLIC_PORT=3001 exec node "$root/role.mjs" rento server/dist/server/src/index.js) >"$d/r2-rejoin.log" 2>&1 &
+ pids="$pids $!"
+ (cd holdem && HALL_CONFIG="$d/n2/holdem.cfg" PORT=42320 exec node "$root/role.mjs" holdem server/dist/index.js) >"$d/h2-rejoin.log" 2>&1 &
+ pids="$pids $!"
+ (cd "$d/n2" && exec node gateway.mjs) >"$d/second.log" 2>&1 &
+ pids="$pids $!"
+ sleep 6
+ for i in 1 2;do
+  for endpoint in /healthz /play/holdem/api/health;do
+   curl --noproxy '*' --cacert "$TLS_CERT_FILE" -fsS "https://127.0.0.1:4230$i$endpoint"|node -e 'const h=JSON.parse(require("fs").readFileSync(0));console.log(h.cluster);if(!h.cluster.replicated||h.cluster.shard!=="N1")process.exit(1)'
+  done
+ done
+ exit 0
+fi
 sleep 1
 (cd "$d" && exec node "$root/arbiter.mjs") >"$d/arb.log" 2>&1 &
 pids="$pids $!"
