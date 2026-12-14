@@ -77,7 +77,13 @@ try{
  console.log('restored MAIN and both active games after graceful restart');
  process.kill(+process.env.FRONT,'SIGTERM');
  console.log('stopped primary gateway');
- await new Promise(r=>setTimeout(r,18000));
+ const started=Date.now();
+ while(Date.now()-started<40000){
+  if(sockets.every(s=>s.connected && s.io.uri===servers[1].origin) &&
+     (await json(servers[1],'/healthz').catch(()=>null))?.data?.cluster?.shard==='N2')break;
+  await new Promise(r=>setTimeout(r,250));
+ }
+ console.log('reconnection wait ms',Date.now()-started);
  for(const [i,pair] of rooms.entries()){
   for(const [j,seat] of pair.entries()){
    const sock=sockets[j*2+i];
