@@ -103,7 +103,7 @@ describe('saving maps on the server', () => {
     expect(t.sent.some((m) => m.event === 'maps:list')).toBe(true);
   });
 
-  it('keeps tuners to numbers: structure changes need an admin', async () => {
+  it('keeps designers to numbers on built-in maps: structure changes there need an admin', async () => {
     const t = await setup();
     t.accounts.setMapTuner(t.accounts.list()[0].id, t.ids.tuner, true);
     const cur = await t.info('china-tour');
@@ -120,9 +120,61 @@ describe('saving maps on the server', () => {
     const res = await t.call('PUT', '/api/maps/china-tour', 'tuner', { def: renamed, baseVersion: after.version });
     expect(res.status).toBe(403);
     expect(res.body.error).toContain('格子「改名」的名称变了');
+    expect(res.body.error).toContain('另存为新地图');
 
     // The admin may.
     expect((await t.call('PUT', '/api/maps/china-tour', 'admin', { def: renamed, baseVersion: after.version })).status).toBe(200);
+  });
+
+  it('lets designers create, reshape and delete maps made on the server, but not restore', async () => {
+    const t = await setup();
+    t.accounts.setMapTuner(t.accounts.list()[0].id, t.ids.tuner, true);
+    const fresh = { ...readDef('cloud-harbor.map.json'), id: 'harbor-new', name: '新港' };
+
+    const created = await t.call('PUT', '/api/maps/harbor-new', 'tuner', { def: fresh });
+    expect(created.status).toBe(200);
+    expect(created.body.origin).toBe('new');
+    expect(created.body.savedBy).toBe('调参员');
+    expect(t.maps.summaries().some((m) => m.id === 'harbor-new')).toBe(true);
+
+    // Their own map: names, tiles and routes may all change.
+    const cur = await t.info('harbor-new');
+    const reshaped = structuredClone(cur.def);
+    reshaped.name = '新港二期';
+    reshaped.tiles.find((x) => x.type === 'property')!.name = '改名';
+    const saved = await t.call('PUT', '/api/maps/harbor-new', 'tuner', { def: reshaped, baseVersion: cur.version });
+    expect(saved.status).toBe(200);
+    expect(t.maps.get('harbor-new')!.compiled.name).toBe('新港二期');
+    const notes = (await t.call('GET', '/api/maps/harbor-new/history', 'tuner')).body.versions.map((v: { note: string }) => v.note);
+    expect(notes).toEqual(['保存', '新建']);
+
+    // An id already taken is not overwritten, and restoring stays with admins.
+    expect((await t.call('PUT', '/api/maps/harbor-new', 'tuner', { def: fresh })).status).toBe(409);
+    expect((await t.call('PUT', '/api/maps/cloud-harbor', 'tuner', { def: { ...fresh, id: 'cloud-harbor' } })).status).toBe(409);
+    expect((await t.call('POST', '/api/maps/harbor-new/restore', 'tuner', { version: created.body.version })).status).toBe(403);
+
+    // Two maps may not share a name: not on creating, nor by renaming.
+    const twin = await t.call('PUT', '/api/maps/harbor-twin', 'tuner', { def: { ...fresh, id: 'harbor-twin', name: '新港二期' } });
+    expect(twin.status).toBe(400);
+    expect(twin.body.error).toContain('已经有叫「新港二期」的地图（harbor-new）');
+    expect((await t.call('PUT', '/api/maps/harbor-twin', 'tuner', { def: { ...fresh, id: 'harbor-twin', name: '新港三期' } })).status).toBe(200);
+    const latest = await t.info('harbor-new');
+    const rename = await t.call('PUT', '/api/maps/harbor-new', 'tuner', { def: { ...latest.def, name: '新港三期' }, baseVersion: latest.version });
+    expect(rename.status).toBe(400);
+    expect(t.maps.get('harbor-new')!.compiled.name).toBe('新港二期');
+
+    // Players without the grant still cannot create or delete.
+    expect((await t.call('PUT', '/api/maps/harbor-x', 'player', { def: { ...fresh, id: 'harbor-x' } })).status).toBe(403);
+    expect((await t.call('DELETE', '/api/maps/harbor-new', 'player')).status).toBe(403);
+
+    // Designers may delete any map made on the server, whoever made it; built-in maps never.
+    const byAdmin = await t.call('PUT', '/api/maps/harbor-boss', 'admin', { def: { ...fresh, id: 'harbor-boss', name: '老板港' } });
+    expect(byAdmin.status).toBe(200);
+    expect((await t.call('DELETE', '/api/maps/harbor-boss', 'tuner')).status).toBe(200);
+    expect((await t.call('DELETE', '/api/maps/harbor-new', 'tuner')).status).toBe(200);
+    expect(t.maps.get('harbor-new')).toBeUndefined();
+    expect(t.maps.summaries().some((m) => m.id === 'harbor-boss')).toBe(false);
+    expect((await t.call('DELETE', '/api/maps/cloud-harbor', 'tuner')).status).toBe(400);
   });
 
   it('refuses a save made from an older version', async () => {
@@ -141,7 +193,6 @@ describe('saving maps on the server', () => {
     const t = await setup();
     const fresh = { ...readDef('cloud-harbor.map.json'), id: 'harbor-two', name: '二号港' };
     t.accounts.setMapTuner(t.accounts.list()[0].id, t.ids.tuner, true);
-    expect((await t.call('PUT', '/api/maps/harbor-two', 'tuner', { def: fresh })).status).toBe(403);
     expect((await t.call('PUT', '/api/maps/harbor-two', 'admin', { def: { ...fresh, id: 'other' } })).status).toBe(400);
     const created = await t.call('PUT', '/api/maps/harbor-two', 'admin', { def: fresh });
     expect(created.body.origin).toBe('new');

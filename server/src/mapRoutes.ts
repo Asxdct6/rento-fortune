@@ -1,6 +1,7 @@
 /**
  * Server maps over HTTP (/api/maps/*): anyone may read them; admins may save, create, restore
- * and delete; map tuners may save new numbers for an existing map but not change its structure.
+ * and delete; map designers may create, change and delete any map made on the server, but only
+ * change the numbers of built-in maps.
  *
  * A save names the version it was made from (baseVersion); if someone saved in between, it is
  * refused with 409 so nobody overwrites another person's work unawares. Every save reaches the
@@ -37,7 +38,7 @@ export function registerMapRoutes(
     if (!access || (need === 'full' && access !== 'full')) {
       reply.code(403).send({
         ok: false,
-        error: need === 'full' ? '只有管理员可以这样做' : '你没有保存地图的权限，请管理员授权「地图调参」',
+        error: need === 'full' ? '只有管理员可以这样做' : '你没有保存地图的权限，请管理员授权「地图策划」',
       });
       return null;
     }
@@ -86,9 +87,9 @@ export function registerMapRoutes(
     if (next.compiled.id !== id) return fail(reply, 400, `地图 id 是 "${next.compiled.id}"，和要保存的 "${id}" 不一致`);
 
     const current = maps.get(id);
-    if (!current) {
-      if (who.access !== 'full') return fail(reply, 403, '只有管理员可以新建地图');
-    } else {
+    // Built-in maps keep their shape unless an admin changes it; maps made on the server are the designers' own.
+    const numbersOnly = Boolean(current && who.access !== 'full' && maps.builtin(id));
+    if (current) {
       if (b.baseVersion !== current.version) {
         return fail(
           reply,
@@ -97,14 +98,21 @@ export function registerMapRoutes(
           { version: current.version, savedBy: current.savedBy ?? null, savedAt: current.savedAt ?? null }
         );
       }
-      if (who.access !== 'full') {
+      if (numbersOnly) {
         const change = structuralChange(current.def, next.def);
-        if (change) return fail(reply, 403, `你只能改数值（地价、租金、规则、卡牌金额），这次改动里${change}变了`);
+        if (change) {
+          return fail(reply, 403, `内置地图你只能改数值（地价、租金、规则、卡牌金额），这次改动里${change}变了；要改结构，可以另存为新地图`);
+        }
       }
       if (next.version === current.version) return { ok: true, ...info(current), unchanged: true };
     }
 
-    const note = !current ? '新建' : who.access === 'full' ? '保存' : '调整数值';
+    // The lobby lists maps by name, so two maps may not share one.
+    const name = next.compiled.name.trim();
+    const clash = maps.summaries().find((m) => m.id !== id && m.name.trim() === name);
+    if (clash) return fail(reply, 400, `服务器上已经有叫「${name}」的地图（${clash.id}），换个名字再保存`);
+
+    const note = !current ? '新建' : numbersOnly ? '调整数值' : '保存';
     const saved = store.save(next, who.account.displayName, note, maps);
     announce(id, who.account.displayName, current ? '更新了' : '新建了');
     return { ok: true, ...info(saved) };
@@ -141,9 +149,9 @@ export function registerMapRoutes(
     return { ok: true, ...info(saved) };
   });
 
-  /** Admins: delete a map made on the server (built-in maps can only be restored, not deleted). */
+  /** Admins and map designers: delete a map made on the server (built-in maps can only be restored, not deleted). */
   fastify.delete<{ Params: { id: string } }>('/api/maps/:id', async (req, reply) => {
-    const who = requireAccess(req, reply, 'full');
+    const who = requireAccess(req, reply, 'tune');
     if (!who) return reply;
     const id = req.params.id;
     const current = maps.get(id);

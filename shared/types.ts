@@ -218,11 +218,15 @@ export interface AccountInfo {
   status: AccountStatus;
   createdAt: number;
   lastLoginAt: number | null;
-  /** May save tuned numbers of server maps (admins always may, and may change everything). */
+  /**
+   * Map designer: may create maps on the server and change anything in maps made there, but only
+   * the numbers of built-in maps. Admins always may, and may change everything. (Named for its
+   * first form, numbers only; kept so existing grants still hold.)
+   */
   canTuneMaps?: boolean;
 }
 
-/** What an account may do with server maps: everything, numbers only, or nothing. */
+/** What an account may do with server maps: everything, a designer's share (see canTuneMaps), or nothing. */
 export type MapAccess = 'full' | 'tune' | null;
 
 export function mapAccessOf(account: Pick<AccountInfo, 'role' | 'canTuneMaps'> | null | undefined): MapAccess {

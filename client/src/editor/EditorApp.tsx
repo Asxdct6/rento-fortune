@@ -315,7 +315,7 @@ export default function EditorApp() {
           <span className="w-2" />
           <Btn
             size="sm"
-            title="打开服务器上的地图；管理员和获得「地图调参」授权的人可以把改动保存回服务器"
+            title="打开服务器上的地图；管理员和获得「地图策划」授权的人可以新建地图、把改动保存回服务器"
             onClick={() => setModal('server')}
             className={binding?.id === def.id ? 'bg-brand-lime' : ''}
           >

@@ -23,6 +23,24 @@ export const STAMP_BG: Record<StampTone, string> = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** How long the pointer rests on a tile before its tokens step aside, so a sweep across the board leaves them be. */
+const PEEK_DELAY_MS = 150;
+/** How long a token that has just landed stays put before stepping aside for a peek. */
+const LAND_SETTLE_MS = 500;
+/** Token size while stepped aside, relative to its normal size. */
+const PEEK_SCALE = 0.8;
+/** Where tokens may step to, in order of preference when nothing else decides: up, down, left, right, then the diagonals. */
+const PEEK_DIRS: [number, number][] = [
+  [0, -1],
+  [0, 1],
+  [-1, 0],
+  [1, 0],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+
 /** How the stage sits on the board. */
 export type StageMode = 'wide' | 'tall' | 'split';
 /** Which part of the stage one board area shows. */
@@ -119,6 +137,8 @@ export function Board({
   const [hops, setHops] = useState<Record<string, number>>({});
   const lastSeqRef = useRef<number>(state.lastMove?.seq ?? 0);
   const animatingRef = useRef(false);
+  // The token that is hopping, or has just landed. A peek leaves it in place (see the tokens below).
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     const move = state.lastMove;
@@ -144,7 +164,9 @@ export function Board({
       return;
     }
     animatingRef.current = true;
+    setBusyId(move.playerId);
     let i = 0;
+    let settle = 0;
     const stepMs = hopStepMs(steps.length);
     const timer = window.setInterval(() => {
       const target = steps[i];
@@ -154,11 +176,15 @@ export function Board({
       if (i >= steps.length) {
         window.clearInterval(timer);
         animatingRef.current = false;
+        // Let the landing be seen before the token steps aside for a peek.
+        settle = window.setTimeout(() => setBusyId(null), LAND_SETTLE_MS);
       }
     }, stepMs);
     return () => {
       window.clearInterval(timer);
+      window.clearTimeout(settle);
       animatingRef.current = false;
+      setBusyId(null);
     };
   }, [state.lastMove, state.players]);
 
@@ -175,6 +201,52 @@ export function Board({
     }
     return byTile;
   }, [state.players, displayPos, current?.id]);
+
+  /* ---------------- Peek: tokens step aside from the hovered tile ---------------- */
+  // Only the hovered tile is stored. Where a token stands is worked out on every render
+  // from the tile it is on now, so a token that leaves the tile simply stops stepping aside.
+  const [peekTile, setPeekTile] = useState<number | null>(null);
+  const peekTimer = useRef(0);
+  const peekEnter = (idx: number) => {
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeekTile(idx), PEEK_DELAY_MS);
+  };
+  const peekLeave = () => {
+    window.clearTimeout(peekTimer.current);
+    setPeekTile(null);
+  };
+  useEffect(() => () => window.clearTimeout(peekTimer.current), []);
+
+  // Which way each tile's tokens step: onto an empty cell beside it if there is one, else onto
+  // an empty cell at one of its corners, then onto a neighbouring tile, and off the board only
+  // as a last resort; towards the middle on a tie.
+  const peekDir = useMemo(() => {
+    const tileCells = new Set(map.tiles.map((t) => `${t.at[0]},${t.at[1]}`));
+    const midX = minX + (cols - 1) / 2;
+    const midY = minY + (rows - 1) / 2;
+    return map.tiles.map((t) => {
+      const [x, y] = t.at;
+      let best = PEEK_DIRS[0];
+      let bestScore = -Infinity;
+      for (const d of PEEK_DIRS) {
+        const nx = x + d[0];
+        const ny = y + d[1];
+        const onBoard = nx >= minX && nx < minX + cols && ny >= minY && ny < minY + rows;
+        const empty = onBoard && !tileCells.has(`${nx},${ny}`);
+        const diagonal = d[0] !== 0 && d[1] !== 0;
+        // A diagonal only ever leads into an empty cell: that is how a corner tile's tokens
+        // get off the ring without covering the tiles beside it.
+        if (diagonal && !empty) continue;
+        const rank = empty ? (diagonal ? 2 : 3) : onBoard ? 1 : 0;
+        const score = rank * 1000 + d[0] * (midX - x) + d[1] * (midY - y);
+        if (score > bestScore) {
+          best = d;
+          bestScore = score;
+        }
+      }
+      return best;
+    });
+  }, [map.tiles, minX, minY, cols, rows]);
 
   /* ---------------- Path choice ---------------- */
   const pending = state.phase === 'CHOOSING_PATH' ? state.pendingMove : null;
@@ -325,8 +397,14 @@ export function Board({
                     key={t.id}
                     type="button"
                     onClick={() => onTileClick(t.index)}
-                    onMouseEnter={() => optIdx !== undefined && setHoverOption(optIdx)}
-                    onMouseLeave={() => optIdx !== undefined && setHoverOption(null)}
+                    onMouseEnter={() => {
+                      peekEnter(t.index);
+                      if (optIdx !== undefined) setHoverOption(optIdx);
+                    }}
+                    onMouseLeave={() => {
+                      peekLeave();
+                      if (optIdx !== undefined) setHoverOption(null);
+                    }}
                     aria-label={`${t.name}${sub ? ` ${sub}` : ''}${t.passToll ? ` 咽喉过路费${formatMoney(t.passToll)}` : ''}`}
                     className={`absolute flex flex-col overflow-hidden border-3 border-ink text-center ${
                       own?.mortgaged ? 'mortgaged-stripes' : ''
@@ -516,22 +594,45 @@ export function Board({
                 const stepX = tokenSize * 0.5;
                 const groupW = tokenSize + (shown.length - 1) * stepX;
                 const centreY = pos.top + g + card * 0.57;
+                // Peeking: the tokens line up just outside the tile, side by side when they step up,
+                // down or to a corner, one above another when they step left or right.
+                const peeked = peekTile === t.index;
+                const [dx, dy] = peekDir[t.index] ?? PEEK_DIRS[0];
+                const peekSize = tokenSize * PEEK_SCALE;
+                const peekStep = peekSize * 0.5;
+                const peekLen = peekSize + (shown.length - 1) * peekStep;
+                const peekOut = card / 2 + peekSize / 2 + 3;
                 return shown.map((p, k) => {
                   const isCur = p.id === current?.id;
                   const isMe = p.id === me?.id;
                   const ts = isCur ? tokenSize : Math.round(tokenSize * 0.84);
+                  // A moving token stays aside until its first hop, so it hops straight from there,
+                  // and does not step aside on the tiles it passes or until its landing has been seen.
+                  const inTransit = p.id === busyId && t.index !== state.lastMove?.from;
+                  const aside = peeked && !inTransit;
+                  let cx = pos.left + cell / 2 - groupW / 2 + k * stepX + tokenSize / 2;
+                  let cy = centreY;
+                  if (aside) {
+                    const along = -peekLen / 2 + k * peekStep + peekSize / 2;
+                    if (dy === 0) {
+                      cx = pos.left + cell / 2 + dx * peekOut;
+                      cy = pos.top + cell / 2 + along;
+                    } else {
+                      cx = pos.left + cell / 2 + dx * (card / 2 + peekLen / 2 + 3) + along;
+                      cy = pos.top + cell / 2 + dy * peekOut;
+                    }
+                  }
+                  // Stepped downwards, the 你 label goes under the token so it stays off the tile.
+                  const labelBelow = aside && dy > 0;
                   return (
                     <motion.div
                       key={p.id}
                       ref={isCur ? followRef : undefined}
                       className="pointer-events-none absolute"
                       initial={false}
-                      animate={{
-                        left: pos.left + cell / 2 - groupW / 2 + k * stepX + (tokenSize - ts) / 2,
-                        top: centreY - ts / 2,
-                      }}
+                      animate={{ left: cx - ts / 2, top: cy - ts / 2, scale: aside ? PEEK_SCALE : 1 }}
                       transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }}
-                      style={{ zIndex: isCur || isMe ? 7 : 6 }}
+                      style={{ zIndex: aside ? 8 : isCur || isMe ? 7 : 6 }}
                     >
                       <motion.div
                         key={hops[p.id] ?? 0}
@@ -547,14 +648,16 @@ export function Board({
                         >
                           {isMe && (
                             <span
-                              className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center"
-                              style={{ bottom: ts + 1 }}
+                              className={`absolute left-1/2 flex -translate-x-1/2 items-center ${
+                                labelBelow ? 'flex-col-reverse' : 'flex-col'
+                              }`}
+                              style={labelBelow ? { top: ts + 1 } : { bottom: ts + 1 }}
                             >
                               <span className="whitespace-nowrap bg-ink px-1.5 py-[2px] font-black leading-none text-brand-yellow" style={{ fontSize: youFs }}>
                                 你
                               </span>
                               <svg width="8" height="4" viewBox="0 0 10 5" aria-hidden="true">
-                                <polygon points="0,0 10,0 5,5" fill={INK} />
+                                <polygon points={labelBelow ? '0,5 10,5 5,0' : '0,0 10,0 5,5'} fill={INK} />
                               </svg>
                             </span>
                           )}

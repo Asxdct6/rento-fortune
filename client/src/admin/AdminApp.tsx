@@ -189,7 +189,7 @@ export default function AdminApp({ account, onLogout }: { account: AccountInfo; 
                       <Td className="font-bold">
                         {u.role === 'admin' ? '管理员' : '玩家'}
                         {u.role !== 'admin' && u.canTuneMaps && (
-                          <span className="ml-1.5 whitespace-nowrap border-2 border-ink bg-brand-lime px-1 text-xs font-black">地图调参</span>
+                          <span className="ml-1.5 whitespace-nowrap border-2 border-ink bg-brand-lime px-1 text-xs font-black">地图策划</span>
                         )}
                       </Td>
                       <Td>
@@ -226,16 +226,16 @@ export default function AdminApp({ account, onLogout }: { account: AccountInfo; 
                             {u.role !== 'admin' && (
                               <Btn
                                 size="sm"
-                                title="地图调参：可以在地图编辑器里改服务器地图的地价、租金、规则和卡牌金额，不能改格子和路线"
+                                title="地图策划：可以在地图编辑器里新建地图并保存到服务器，服务器上新建的地图随便改、随便删；内置地图只能改地价、租金、规则和卡牌金额"
                                 onClick={() =>
                                   void act(
                                     `/api/admin/users/${u.id}/map-tuner`,
                                     { body: { allowed: !u.canTuneMaps } },
-                                    u.canTuneMaps ? `收回了 ${u.displayName} 的地图调参权限` : `${u.displayName} 可以调地图数值了`
+                                    u.canTuneMaps ? `收回了 ${u.displayName} 的地图策划权限` : `${u.displayName} 可以新建和修改地图了`
                                   )
                                 }
                               >
-                                {u.canTuneMaps ? '收回调参' : '授权调参'}
+                                {u.canTuneMaps ? '收回策划' : '授权策划'}
                               </Btn>
                             )}
                             <Btn size="sm" onClick={() => setResetFor(u)}>
