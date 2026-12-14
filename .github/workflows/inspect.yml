@@ -1,0 +1,20 @@
+name: Check pair configuration
+on:
+  push:
+    branches: [ci-pair-preflight]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check configured node names and public key identity
+        env:
+          NODE1_DEPLOY: ${{ secrets.NODE1_DEPLOY }}
+          NODE2_DEPLOY: ${{ secrets.NODE2_DEPLOY }}
+          SUCHAN: ${{ secrets.SUCHAN }}
+        run: python3 .github/ci/targets.py
