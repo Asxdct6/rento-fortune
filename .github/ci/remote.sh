@@ -31,10 +31,25 @@ healthy(){
   if(process.argv[1]==="idle" && (process.argv[2]==="rento"?h.rooms!==0:h.players!==0||h.rooms!==1))process.exit(2)
  ' "$1" "$game"
 }
+# A gateway response alone may have been forwarded from the primary.
+# Require a fresh local acknowledgement from this exact worker container.
+local_ready(){
+  [[ $node == N2 ]] || return 0
+  docker exec "$name" node -e '
+    const fs=require("fs");
+    const read=f=>JSON.parse(fs.readFileSync(f,"utf8"));
+    const cfg=read("/store/node.json"), lease=read("/lease/lease.json");
+    const mark=read("/store/synced.json");
+    if(cfg.id!=="N2" || cfg.peer!=="N1" || cfg.term!==lease.term ||
+       mark.term!==lease.term || !Number.isFinite(mark.synced) ||
+       mark.synced<Number(process.argv[1]) || Math.abs(Date.now()-mark.synced)>8500 ||
+       !fs.statSync("/store/replica.gz").size) process.exit(1)
+  ' "${fresh_after:-0}"
+}
 verify(){
  for i in {1..25};do
   if [[ $(docker inspect -f '{{.State.Running}} {{.Image}}' "$name") == "true $image" ]] &&
-     healthy ready 2>/dev/null;then return 0;fi
+     healthy ready 2>/dev/null && local_ready 2>/dev/null;then return 0;fi
   sleep 2
  done
  return 1
@@ -88,6 +103,7 @@ case "$action" in
   docker rename "$name" "$old"
   docker rename "$next" "$name"
   docker update --restart=unless-stopped "$name"
+  fresh_after=$(date +%s%3N)
   docker start "$name"
   verify
   ;;
