@@ -121,15 +121,46 @@ export class RoomManager {
     return this.rooms.size;
   }
 
+  // Live sockets and timers are process-local. Rebuild the board from its exact saved definition.
+  shard = '';
+  reserved = new Set<string>();
+  remoteRows: () => RoomListing[] = () => [];
+
+  checkpoint() {
+    return [...this.rooms.values()].map(room => ({
+      code: room.state.roomCode, state: room.state, board: room.map.def,
+      custom: !!room.customMap, chats: room.chats, accounts: [...room.accounts],
+      left: [...room.leftHumans], idleRounds: room.idleRounds,
+      humanActedThisRound: room.humanActedThisRound, lastRound: room.lastRound,
+      noHumanSince: room.noHumanSince
+    }));
+  }
+
+  recover(rows: ReturnType<RoomManager['checkpoint']>) {
+    for (const row of rows) {
+      if (this.rooms.has(row.code)) throw Error('Duplicate room');
+      const board = loadCustomMap(row.board);
+      if (!board.ok || row.code !== row.state.roomCode) throw Error('Invalid saved board');
+      for (const player of row.state.players) if (!player.isAI) player.connected = false;
+      const room: ManagedRoom = {
+        ...row, map: board.map, customMap: row.custom ? board.map : undefined,
+        accounts: new Map(row.accounts), sockets: new Map(), leftHumans: new Set(row.left),
+        noHumanSince: row.noHumanSince ?? Date.now()
+      };
+      this.rooms.set(row.code, room);
+      this.scheduleRoomProgression(room);
+    }
+  }
+
   private generateRoomCode(): string {
     for (let attempt = 0; attempt < 20; attempt++) {
-      let code = '';
-      for (let i = 0; i < 5; i++) {
+      let code = this.shard;
+      for (let i = code.length; i < 5; i++) {
         code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
       }
-      if (!this.rooms.has(code)) return code;
+      if (!this.rooms.has(code) && !this.reserved.has(code)) return code;
     }
-    return genId('R').slice(0, 6).toUpperCase();
+    throw Error('Room code space exhausted');
   }
 
   private clearRoomTimers(room: ManagedRoom): void {
@@ -190,7 +221,7 @@ export class RoomManager {
 
   /** Lobby rows: public rooms for everyone, all rooms for admins. Waiting rooms first, newest first. */
   listRooms(opts: { includePrivate?: boolean } = {}): RoomListing[] {
-    const rows: RoomListing[] = [];
+    const rows: RoomListing[] = [...this.remoteRows()];
     for (const room of this.rooms.values()) {
       const s = room.state;
       const visibility = s.settings.visibility ?? 'public';

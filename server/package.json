@@ -11,7 +11,8 @@
     "@fastify/static": "^8.0.4",
     "@rento/shared": "*",
     "fastify": "^5.2.0",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/node": "^22.10.2"

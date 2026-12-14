@@ -4,19 +4,29 @@ import {readFileSync} from 'node:fs';
 const read = file => readFileSync(file, 'utf8');
 const config = JSON.parse(read('node.json'));
 const tls = {key:read('/tls/key.pem'), cert:read('/tls/cert.pem')};
-const edge = Boolean(config.upstream);
-const ca = edge ? read('upstream.crt') : tls.cert;
+let edge = Boolean(config.upstream);
+let ca = config.leaseDir ? null : edge ? read('upstream.crt') : tls.cert;
+const peers = new Set();
+const leases = config.leaseDir ? (await import('./lease.mjs')).leases(config,leader=>{
+  for(const socket of peers) socket.destroy();
+  pool.destroy();
+  edge=leader!==config.id;
+  const node=config.nodes.find(n=>n.id===leader);
+  config.upstream=node?.host;
+  ca=edge?node?.cert:config.backendCert;
+}) : null;
 const pool = new https.Agent({keepAlive:true,maxFreeSockets:16});
 const pokerPath = '/play/holdem';
 
 function route(req, legacy, upgrade) {
+  if(leases && !leases.live()) throw Error('Lease expired');
   const path = req.url;
   if (!path.startsWith('/') || path.startsWith('//')) throw Error('Invalid path');
   const prefixed = path.startsWith(pokerPath+'/');
   const poker = legacy || prefixed;
   const stripped = prefixed ? path.slice(pokerPath.length) : path;
   const host = edge ? config.upstream : '127.0.0.1';
-  const port = edge ? 3001 : poker ? 13000 : 13001;
+  const port = edge ? (config.upstreamPort||3001) : poker ? (config.pokerPort||13000) : (config.rentoPort||13001);
   const headers = {...req.headers};
   for (const h of ['connection','upgrade','proxy-authorization','proxy-connection','forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','keep-alive','te','trailer']) delete headers[h];
   if (!headers.host || (headers.origin && headers.origin !== 'https://'+headers.host)) throw Error('Origin');
@@ -30,6 +40,8 @@ function route(req, legacy, upgrade) {
 }
 
 function handle(req,res,legacy) {
+  if(leases && req.url==='/_hall/lease')return leases.control(req,res);
+  if(leases && !leases.live())return res.writeHead(503).end();
   let options;
   try { options=route(req,legacy,false); }
   catch { res.writeHead(403).end(); return; }
@@ -59,6 +71,8 @@ function upgrade(req,socket,head,legacy) {
   let options;
   try { options=route(req,legacy,true); }
   catch { socket.destroy(); return; }
+  peers.add(socket);
+  socket.once('close',()=>peers.delete(socket));
   const upstream=https.request(options);
   const timer=setTimeout(()=>upstream.destroy(Error('Timeout')),10000);
   socket.on('error',()=>socket.destroy());
@@ -84,5 +98,5 @@ for(const port of [3001,3000]){
   const legacy=port===3000;
   const server=https.createServer(tls,(req,res)=>handle(req,res,legacy));
   server.on('upgrade',(req,socket,head)=>upgrade(req,socket,head,legacy));
-  server.listen(port,'0.0.0.0');
+  server.listen((config.offset||0)+port,'0.0.0.0');
 }

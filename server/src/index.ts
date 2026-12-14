@@ -1,3 +1,4 @@
+import { worker, startFarm, transport } from './farm.js';
 import { registerHall } from './hall.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -80,7 +81,8 @@ async function bootstrap() {
     pingTimeout: 20000,
   });
 
-  const roomManager = new RoomManager(io, maps);
+  const link = transport();
+  const roomManager = new RoomManager(worker ? link as unknown as Server : io, maps);
 
   // Every socket belongs to a logged-in account (handshake auth.token).
   io.use(socketAuthMiddleware(accounts));
@@ -93,7 +95,7 @@ async function bootstrap() {
     const mem = process.memoryUsage();
     return {
       ok: true,
-      rooms: roomManager.getRoomCount(),
+      rooms: roomManager.getRoomCount() + (stats().remoteRooms ?? 0), cluster: stats(),
       maps: maps.size,
       rssMB: Math.round(mem.rss / 1024 / 1024),
       heapUsedMB: Math.round(mem.heapUsed / 1024 / 1024),
@@ -127,7 +129,7 @@ async function bootstrap() {
     });
   }
 
-  io.on('connection', (socket) => {
+  const stats = startFarm('rento',io,dataDir,roomManager,(socket) => {
     socket.emit('maps:list', maps.summaries());
     socket.emit('rooms:list', roomManager.listRooms());
     const resumed = roomManager.resumeSeat(socket);
@@ -241,7 +243,8 @@ async function bootstrap() {
     socket.on('disconnect', () => {
       roomManager.handleDisconnect(socket);
     });
-  });
+  },link);
+  if(worker) return;
 
   await fastify.listen({ port: PORT, host: HOST });
   console.log(
