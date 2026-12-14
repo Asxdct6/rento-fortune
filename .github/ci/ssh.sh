@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-: "${NODE1_DEPLOY:?Set NODE1_DEPLOY in repository Actions secrets}"
-: "${NODE2_DEPLOY:?Set NODE2_DEPLOY in repository Actions secrets}"
+: "${NODE1_DEPLOY:?Set SUCHAN_SERVER or NODE1_DEPLOY in repository Actions secrets}"
+: "${NODE2_DEPLOY:?Set SUCHAN or NODE2_DEPLOY in repository Actions secrets}"
 mkdir -p "$HOME/.ssh"
 for i in 1 2; do
  name=NODE${i}_DEPLOY
- cfg=$(printf %s "${!name}" | base64 -d)
+ cfg=$(printf %s "${!name}" | tr -d '[:space:]' | base64 -d)
  host=$(jq -er .host <<<"$cfg")
  user=$(jq -er .user <<<"$cfg")
  pin=$(jq -er .hostKey <<<"$cfg")

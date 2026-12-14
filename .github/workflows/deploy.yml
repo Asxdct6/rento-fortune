@@ -117,8 +117,8 @@ jobs:
           echo "ARCHIVE=$RUNNER_TEMP/image.tar.gz" >> "$GITHUB_ENV"
       - name: Configure both pinned SSH targets
         env:
-          NODE1_DEPLOY: ${{ secrets.NODE1_DEPLOY }}
-          NODE2_DEPLOY: ${{ secrets.NODE2_DEPLOY || secrets.SUCHAN }}
+          NODE1_DEPLOY: ${{ secrets.SUCHAN_SERVER || secrets.NODE1_DEPLOY }}
+          NODE2_DEPLOY: ${{ secrets.SUCHAN || secrets.NODE2_DEPLOY }}
         run: bash .github/ci/ssh.sh
       - name: Roll out rento to N2 then N1 with rollback
         run: bash .github/ci/roll.sh rento

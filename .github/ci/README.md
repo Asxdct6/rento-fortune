@@ -4,7 +4,7 @@
 
 ## 首次配置
 
-两个仓库都需要添加 Actions Secrets。NODE1_DEPLOY 对应 N1，NODE2_DEPLOY 对应 N2。已有的 SUCHAN 可继续用作 N2，若两者都在则优先使用 NODE2_DEPLOY。值是包含 host、user、hostKey、key 的 JSON 对象经 Base64 编码后的单行文本。hostKey 为固定的 SSH Ed25519 主机公钥，key 为对应部署用户的私钥。请勿把内容复制到日志、变量或仓库中。缺少任一节点配置时部署停止。旧版 DEPLOY_HOST 和 DEPLOY_NODES 不参与此流程。
+两个仓库都需要添加 Actions Secrets。SUCHAN_SERVER 对应 N1，SUCHAN 对应 N2。未设置时分别使用 NODE1_DEPLOY 和 NODE2_DEPLOY。值是包含 host、user、hostKey、key 的 JSON 对象经 Base64 编码后的单行文本。hostKey 为固定的 SSH Ed25519 主机公钥，key 为对应部署用户的私钥。请勿把内容复制到日志、变量或仓库中。缺少任一节点配置时部署停止。旧版 DEPLOY_HOST 和 DEPLOY_NODES 不参与此流程。
 
 GitHub 的构建任务需要 packages 写权限，镜像推送到 GHCR，并在 Actions 保存 7 天。部署任务校验本次构建输出的 SHA-256 后，经 SSH 将同一个压缩镜像流传到两台主机。GHCR 写入失败时会有警告，仍可使用已校验的构建产物。服务器无需仓库访问令牌或源码。
 
