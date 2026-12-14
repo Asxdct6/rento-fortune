@@ -7,12 +7,13 @@ const tls = {key:read('/tls/key.pem'), cert:read('/tls/cert.pem')};
 let edge = Boolean(config.upstream);
 let ca = config.leaseDir ? null : edge ? read('upstream.crt') : tls.cert;
 const peers = new Set();
-const leases = config.leaseDir ? (await import('./lease.mjs')).leases(config,leader=>{
+const leases = config.leaseDir ? (await import(config.etcd?'./quorum.mjs':'./lease.mjs')).leases(config,leader=>{
   for(const socket of peers) socket.destroy();
   pool.destroy();
   edge=leader!==config.id;
   const node=config.nodes.find(n=>n.id===leader);
   config.upstream=node?.host;
+  if(config.etcd)config.upstreamPort=node?.port;
   ca=edge?node?.cert:config.backendCert;
 }) : null;
 const pool = new https.Agent({keepAlive:true,maxFreeSockets:16});
@@ -40,7 +41,7 @@ function route(req, legacy, upgrade) {
 }
 
 function handle(req,res,legacy) {
-  if(leases && req.url==='/_hall/lease')return leases.control(req,res);
+  if(leases?.control && req.url==='/_hall/lease')return leases.control(req,res);
   if(leases && !leases.live())return res.writeHead(503).end();
   let options;
   try { options=route(req,legacy,false); }

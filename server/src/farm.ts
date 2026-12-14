@@ -1,3 +1,4 @@
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -6,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { io as connect } from 'socket.io-client';
 import type { Server, Socket } from 'socket.io';
 
+const load=()=>({cpu:os.loadavg()[0]/Math.max(1,os.availableParallelism()),free:os.freemem()});
 type Game='rento'|'holdem';
 type Row={roomCode:string};
 type RecordRow={code:string; accounts?:string[][]; table?:{players:any[]}; left?:string[]};
@@ -13,7 +15,7 @@ type Manager={
   shard:string; reserved:Set<string>; remoteRows:()=>any[]; listRooms():Row[];
   checkpoint():RecordRow[]; recover(rows:any[]):void;
 };
-type Config={id:string; prefix:string; origin:string; cert:string; secret:string; peer:string; term:number};
+type Config={id:string; prefix:string; origin:string; cert:string; secret:string; peer:string; peers?:string[]; quorum?:boolean; term:number};
 const hash=(b:Buffer|string)=>createHash('sha256').update(b).digest();
 const read=(f:string)=>JSON.parse(fs.readFileSync(f,'utf8'));
 const pack=(data:unknown)=>gzipSync(JSON.stringify(data),{level:1});
@@ -115,7 +117,7 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     });
     channel.on('pulse',()=>{
       lastPing=Date.now();
-      channel.emit('pulse',process.memoryUsage().rss);
+      channel.emit('pulse',process.memoryUsage().rss,load());
     });
     channel.on('op',({id,data,auth,event,args,seq})=>{
       if(!active)return;
@@ -147,11 +149,14 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     return ()=>({worker:true});
   }
 
-  let peer:Socket|undefined;
-  let remote:RecordRow[]=[],list:Row[]=[];
-  let lastPulse=0,lastCopy=0,remoteRSS=0,seq=0,preferPeer=true,pendingCreates=0;
-  const bound=new Set<string>();
-  const requests=new Map<number,{id:string;event:string;ack?:Function;time:number}>();
+  type WorkerState={id:string;socket:Socket;rows:RecordRow[];list:Row[];pulse:number;copy:number;
+    rss:number;pending:number;last:string;cpu:number;free:number;rtt:number;sent:number};
+  const workers=new Map<string,WorkerState>();
+  const allowed=cfg.peers??[cfg.peer];
+  const all=()=>[...workers.values()];
+  let seq=0;
+  const bound=new Map<string,WorkerState>();
+  const requests=new Map<number,{owner:WorkerState;id:string;event:string;ack?:Function;time:number}>();
   const ns=io.of('/compute');
   const filename=disk(dir);
   if(hasCheckpoint(dir)){
@@ -159,12 +164,12 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     if(saved.game!==game||saved.version!==1) throw Error('Invalid room checkpoint');
     manager.recover(saved.rows);
   }
-  manager.remoteRows=()=>list;
+  manager.remoteRows=()=>all().flatMap(w=>w.list);
   let closing=false;
   let previous='',previousCopy='',lastBundle=0;
   const checkpoint=()=>{
     if(closing)return [];
-    const rows=[...manager.checkpoint(),...remote];
+    const rows=[...manager.checkpoint(),...all().flatMap(w=>w.rows)];
     const text=JSON.stringify({game,version:1,rows});
     if(text!==previous){write(filename,text);previous=text}
     return rows;
@@ -176,64 +181,79 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
   const replicate=()=>{
     if(closing)return;
     const rows=checkpoint();
-    if(!peer || !lastPulse || Date.now()-lastBundle<950) return;
+    if((!workers.size && !cfg.quorum) || Date.now()-lastBundle<950)return;
     lastBundle=Date.now();
-    const bundle={game,term:cfg.term,rows,files:files(dir)};
-    const content=JSON.stringify(bundle);
-    if(previousCopy===content && Date.now()-lastCopy<3500)return;
-    const target=peer;
-    const done=(err:unknown)=>{
-      if(!err && peer===target){lastCopy=Date.now();previousCopy=content}
-    };
-    if(previousCopy===content)target.timeout(4500).emit('unchanged',done);
-    else target.timeout(4500).emit('mirror',gzipSync(content,{level:1}),done);
+    const content=JSON.stringify({game,term:cfg.term,rows,files:files(dir)});
+    let compressed:Buffer|undefined;
+    const bytes=()=>compressed??=gzipSync(content,{level:1});
+    if(cfg.quorum)write(path.join(process.env.FARM_QUORUM_DIR!,game+'-'+cfg.term+'.beat'),String(Date.now()));
+    if(cfg.quorum && content!==previousCopy){
+      write(path.join(process.env.FARM_QUORUM_DIR!,game+'-'+cfg.term+'.gz'),bytes());
+      previousCopy=content;
+    }
+    for(const w of all()){
+      if(w.last===content && Date.now()-w.copy<3500)continue;
+      const done=(err:unknown)=>{if(!err){w.copy=Date.now();w.last=content}};
+      if(w.last===content)w.socket.timeout(4500).emit('unchanged',done);
+      else w.socket.timeout(4500).emit('mirror',bytes(),done);
+    }
   };
   const leave=(id:string)=>{
-    if(bound.delete(id))peer?.emit('op',{id,event:'detach'});
+    const w=bound.get(id);
+    bound.delete(id);
+    w?.socket.emit('op',{id,event:'detach'});
   };
-  function takeover(target:Socket){
-    if(closing||peer!==target)return;
-    peer=undefined;lastPulse=0;lastCopy=0;pendingCreates=0;
-    const stale=remote; remote=[];list=[];
-    manager.recover(stale);
+  function takeover(w:WorkerState){
+    if(closing||workers.get(w.id)!==w)return;
+    workers.delete(w.id);
+    manager.recover(w.rows);
     checkpoint();
-    for(const req of requests.values()) req.ack?.({ok:false,error:'线路恢复中，请确认房间状态'});
-    requests.clear();
-    for(const id of bound) io.sockets.sockets.get(id)?.conn.close();
-    bound.clear();
+    for(const [key,req] of requests)if(req.owner===w){
+      requests.delete(key);
+      req.ack?.({ok:false,error:'线路恢复中，请确认房间状态'});
+    }
+    for(const [id,owner] of bound)if(owner===w){
+      bound.delete(id);
+      io.sockets.sockets.get(id)?.conn.close();
+    }
     io.emit(listing,manager.listRooms());
-    target.disconnect(true);
+    w.socket.disconnect(true);
   }
   ns.use((s,next)=>{
     const auth=s.handshake.auth;
-    if(auth.id!==cfg.peer || auth.term!==cfg.term || typeof auth.secret!=='string' ||
-       !timingSafeEqual(hash(auth.secret),hash(cfg.secret)) || peer) return next(Error('denied'));
+    if(!allowed.includes(auth.id) || auth.term!==cfg.term || typeof auth.secret!=='string' ||
+       !timingSafeEqual(hash(auth.secret),hash(cfg.secret)) || workers.has(auth.id)) return next(Error('denied'));
     next();
   });
   ns.on('connection',s=>{
-    if(peer){s.disconnect(true);return}
-    peer=s;lastPulse=Date.now();previousCopy='';
-    s.on('disconnect',()=>takeover(s));
-    s.on('pulse',rss=>{if(peer===s){lastPulse=Date.now();remoteRSS=Number(rss)}});
+    const workerId=s.handshake.auth.id;
+    if(workers.has(workerId)){s.disconnect(true);return}
+    const w:WorkerState={id:workerId,socket:s,rows:[],list:[],pulse:Date.now(),copy:0,rss:0,pending:0,last:'',cpu:0,free:Infinity,rtt:0,sent:Date.now()};
+    workers.set(workerId,w);
+    s.on('disconnect',()=>takeover(w));
+    s.on('pulse',(rss,metrics)=>{
+      w.pulse=Date.now();w.rss=Number(rss);w.cpu=metrics?.cpu??0;w.free=metrics?.free??Infinity;
+      w.rtt=w.pulse-w.sent;
+    });
     s.on('batch',(buf:Buffer)=>{
-      if(closing||s!==peer)return;
+      if(closing||workers.get(workerId)!==w)return;
       const msg=unpack(buf);
-      const changed=JSON.stringify(msg.list)!==JSON.stringify(list);
-      remote=msg.rows;list=msg.list;
+      const changed=JSON.stringify(msg.list)!==JSON.stringify(w.list);
+      w.rows=msg.rows;w.list=msg.list;
       for(const entry of msg.journal)commit?.(entry);
       checkpoint(); // Commit before forwarding any events or successful acknowledgements.
       if(changed)io.emit(listing,manager.listRooms());
       for(const [id,name,args] of msg.events){
-        if(!bound.has(id))continue;
+        if(bound.get(id)!==w)continue;
         io.sockets.sockets.get(id)?.emit(name,...args);
         if(['room:closed','room:kicked','room:replaced'].includes(name))leave(id);
       }
       if(msg.reply){
         const {seq:rid,answer,id,bound:seated}=msg.reply;
         const req=requests.get(rid);
-        if(!req||req.id!==id)return;
+        if(!req||req.owner!==w||req.id!==id)return;
         requests.delete(rid);
-        if(req.event==='room:create')pendingCreates--;
+        if(req.event==='room:create')w.pending--;
         if(!seated)leave(id);
         req.ack?.(answer);
       }
@@ -242,54 +262,61 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     s.emit('pulse');
   });
   setInterval(()=>{
-    if(peer && (Date.now()-lastPulse>5500 || [...requests.values()].some(r=>Date.now()-r.time>6000))) takeover(peer);
-    peer?.emit('pulse');
+    for(const w of all()){
+      if(Date.now()-w.pulse>5500 || [...requests.values()].some(r=>r.owner===w && Date.now()-r.time>6000)){
+        takeover(w);continue;
+      }
+      w.sent=Date.now();w.socket.emit('pulse');
+    }
     replicate();
   },1000);
   setInterval(checkpoint,300);
-  const onRemote=(code:string)=>remote.some(r=>r.code===code);
+  const onRemote=(code:string)=>all().find(w=>w.rows.some(r=>r.code===code));
+  const fresh=(w:WorkerState)=>!!w.copy && Date.now()-w.copy<8500;
   const choose=()=>{
-    if(!peer || !lastCopy || Date.now()-lastCopy>8500 || remoteRSS>220*1024*1024)return false;
     const local=manager.checkpoint().filter(r=>r.code!=='MAIN').length;
-    const other=remote.length+pendingCreates;
-    if(local!==other)return local>other;
-    preferPeer=!preferPeer;
-    return !preferPeer;
+    const penalty=(m:{cpu:number;free:number})=>Math.min(3,Math.floor(m.cpu))+(m.free<100*1024*1024?3:0);
+    const score=(w:WorkerState)=>w.rows.length+w.pending+penalty(w)+Math.floor(w.rtt/400);
+    const best=all().filter(w=>fresh(w)&&w.rss<220*1024*1024).sort((a,b)=>score(a)-score(b)||a.id.localeCompare(b.id))[0];
+    return best && score(best)<=local+penalty(load())?best:undefined;
   };
   io.on('connection',socket=>{
     const id=socket.id;
     const auth=socket.handshake.auth;
     const user=socket.data.user?.id || socket.data.account?.id;
     const resume=auth?.resume?.roomCode;
-    const ownsRemote=user && remote.some(r=>poker?r.table?.players.some(p=>p.userId===user && !p.connected)
-      :r.accounts?.some(([pid,uid])=>uid===user && !r.left?.includes(pid)));
-    const dispatch=(event:string,args:any[],ack?:Function)=>{
-      if(!peer)return;
-      if(event==='room:create')pendingCreates++;
+    const ownsRemote=user && all().find(w=>w.rows.some(r=>poker?r.table?.players.some(p=>p.userId===user && !p.connected)
+      :r.accounts?.some(([pid,uid])=>uid===user && !r.left?.includes(pid))));
+    const dispatch=(w:WorkerState,event:string,args:any[],ack?:Function)=>{
+      if(event==='room:create')w.pending++;
       const rid=++seq;
-      requests.set(rid,{id,event,ack,time:Date.now()});
-      bound.add(id);
-      peer.emit('op',{id,event,args,seq:rid,data:{account:socket.data.account,user:socket.data.user,sessionId:socket.data.sessionId},
+      requests.set(rid,{owner:w,id,event,ack,time:Date.now()});
+      bound.set(id,w);
+      w.socket.emit('op',{id,event,args,seq:rid,data:{account:socket.data.account,user:socket.data.user,sessionId:socket.data.sessionId},
         auth:event==='attach'?{resume:auth?.resume,claim:auth?.claim}:{}});
     };
     socket.on('disconnect',()=>leave(id));
     socket.use(([event,...args],next)=>{
-      if(!peer || event==='net:ping' || event===listing || event==='maps:list')return next();
+      if(!workers.size || event==='net:ping' || event===listing || event==='maps:list')return next();
       const code=typeof args[0]?.roomCode==='string'?args[0].roomCode.trim().toUpperCase():'';
       const ack=typeof args.at(-1)==='function'?args.pop():undefined;
-      if(!bound.has(id)){
+      let w=bound.get(id);
+      if(!w){
         if(socket.rooms.size>1)return next();
         if(event==='room:create'){
-          if(args[0]?.customMap || (!poker && fs.existsSync(path.join(dir,'maps')) && fs.readdirSync(path.join(dir,'maps')).some(f=>f.endsWith('.json'))) || !choose())return next();
-        }else if(!['room:join','room:reconnect','room:leave'].includes(event) || !onRemote(code))return next();
+          if(args[0]?.customMap || (!poker && fs.existsSync(path.join(dir,'maps')) && fs.readdirSync(path.join(dir,'maps')).some(f=>f.endsWith('.json'))) || !(w=choose()))return next();
+        }else if(!['room:join','room:reconnect','room:leave'].includes(event) || !(w=onRemote(code)))return next();
       }
       if(args.length>1 || typeof event!=='string'||!event.includes(':')||event.length>90)return;
-      dispatch(event,args,ack);
+      dispatch(w,event,args,ack);
     });
     register(socket);
-    if(peer && socket.rooms.size===1 && (resume?onRemote(resume):ownsRemote))dispatch('attach',[]);
+    const owner=resume?onRemote(resume):ownsRemote;
+    if(owner && socket.rooms.size===1)dispatch(owner,'attach',[]);
   });
-  return ()=>({shard:cfg.id,remoteRooms:remote.length,peer:!!peer,replicated:!!lastCopy && Date.now()-lastCopy<8500});
+  return ()=>({shard:cfg.id,term:cfg.term,remoteRooms:all().reduce((sum,w)=>sum+w.rows.length,0),
+    peer:workers.size>0,replicated:workers.size>0 && all().every(fresh),
+    workers:all().map(w=>({id:w.id,rooms:w.rows.length,replicated:fresh(w)}))});
 }
 
 export function transport(){return new Link()}

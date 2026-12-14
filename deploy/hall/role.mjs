@@ -15,9 +15,9 @@ function atomic(f,value){
 function promote(lease){
   const dest=path.join(root,'term-'+lease.term);
   if(fs.existsSync(dest))return dest;
-  if(lease.term===1)throw Error('Missing initial game data');
-  const data=JSON.parse(gunzipSync(fs.readFileSync(root+'/replica.gz'),{maxOutputLength:128*1024*1024}));
-  if(data.term!==lease.previous || data.game!==game || !data.files[game==='rento'?'accounts.json':'users.json'])
+  if(!cfg.etcd && lease.term===1)throw Error('Missing initial game data');
+  const data=JSON.parse(gunzipSync(fs.readFileSync(cfg.etcd?cfg.leaseDir+'/'+game+'-restore.gz':root+'/replica.gz'),{maxOutputLength:128*1024*1024}));
+  if((cfg.etcd?data.term>lease.previous:data.term!==lease.previous) || data.game!==game || !data.files[game==='rento'?'accounts.json':'users.json'])
     throw Error('Missing matching replica');
   const staging=fs.mkdtempSync(root+'/restore-');
   for(const [name,text] of Object.entries(data.files)){
@@ -45,14 +45,14 @@ function step(){
   if(!valid)return;
   if(!child){
     mode=next;
-    const peer=cfg.nodes.find(n=>n.id!==cfg.id);
+    const peer=cfg.nodes.find(n=>leader?n.id!==cfg.id:n.id===lease.leader);
     const dir=leader?promote(lease):root+'/compute';
     fs.mkdirSync(dir,{recursive:true});
     const configFile=root+'/node.json';
-    atomic(configFile,JSON.stringify({id:cfg.id,peer:peer.id,term:lease.term,origin:peer.origin,
+    atomic(configFile,JSON.stringify({id:cfg.id,peers:cfg.nodes.filter(n=>n.id!==cfg.id).map(n=>n.id),quorum:!!cfg.etcd,peer:peer.id,term:lease.term,origin:peer.origin,
       cert:peer.cert,prefix:cfg.prefix,secret:cfg.secret}));
     child=spawn(process.execPath,[entry],{stdio:'inherit',env:{...process.env,DATA_DIR:dir,
-      FARM_CONFIG:configFile,FARM_ROLE:leader?'primary':'worker',FARM_MIRROR:root}});
+      FARM_QUORUM_DIR:cfg.leaseDir,FARM_CONFIG:configFile,FARM_ROLE:leader?'primary':'worker',FARM_MIRROR:root}});
     child.on('exit',()=>{child=null});
     console.log(game,'role',mode);
   }
