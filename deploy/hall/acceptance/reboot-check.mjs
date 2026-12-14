@@ -63,6 +63,26 @@ try{
   rooms.push([create,joined]);
  }
  await new Promise(r=>setTimeout(r,4000));
+ if(process.env.HALL_PAIR==='1'){
+   for(const name of ['SECOND','SECOND_R','SECOND_H'])process.kill(+process.env[name],'SIGTERM');
+   await new Promise(r=>setTimeout(r,8000));
+   for(const endpoint of ['/healthz','/play/holdem/api/health']){
+     const stats=(await json(servers[0],endpoint)).data.cluster;
+     assert.equal(stats.shard,'N1');
+     assert.equal(stats.peer,false);
+     assert.equal(stats.remoteRooms,0);
+   }
+   for(const [i,pair] of rooms.entries()){
+     for(const [j,seat] of pair.entries()){
+       const sock=sockets[j*2+i];
+       assert.equal(sock.io.uri,servers[0].origin);
+       const result=await sock.timeout(5000).emitWithAck('room:reconnect',seat);
+       assert.equal(result.playerId,seat.playerId);
+       if(i)assert.ok(sock.last.handNumber>0);else assert.notEqual(sock.last.phase,'WAITING');
+     }
+   }
+   console.log('Pair: both active rooms and seats recovered on N1 without arbiter');
+ }else{
  (await import('node:fs')).writeFileSync(dir+'/restart','1');
  await new Promise(r=>setTimeout(r,10000));
  for(const [i,pair] of rooms.entries()){
@@ -96,6 +116,7 @@ try{
    assert.equal(res.playerId,seat.playerId);
   }
   console.log('N2 promoted, old sessions + seats OK',i);
+ }
  }
 }finally{
  for(const s of sockets)s.disconnect();
