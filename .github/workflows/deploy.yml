@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
-      ref: ${{ steps.image.outputs.ref }}
+      checksum: ${{ steps.image.outputs.checksum }}
     permissions:
       contents: write
       packages: write
@@ -78,13 +78,21 @@ jobs:
             curl -fsS -o /dev/null --max-time 60 "${BASE}${f}" || echo "::warning::jsDelivr warm-up failed for ${f}"
           done
 
-      - name: Build once and publish immutable image
+      - name: Build and test one image, publish to GHCR
         id: image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           bash .github/ci/image.sh rento
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair-image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 7
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
 
   deploy:
     needs: build
@@ -92,27 +100,25 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pair-image
+          path: ${{ runner.temp }}
+      - name: Verify image archive from this build
+        env:
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: |
+          [[ "$CHECKSUM" =~ ^[a-f0-9]{64}$ ]]
+          echo "$CHECKSUM  $RUNNER_TEMP/image.tar.gz" | sha256sum -c -
+          echo "ARCHIVE=$RUNNER_TEMP/image.tar.gz" >> "$GITHUB_ENV"
       - name: Configure both pinned SSH targets
         env:
           NODE1_DEPLOY: ${{ secrets.NODE1_DEPLOY }}
           NODE2_DEPLOY: ${{ secrets.NODE2_DEPLOY || secrets.SUCHAN }}
         run: bash .github/ci/ssh.sh
-      - name: Retrieve the exact tested image by digest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ needs.build.outputs.ref }}
-        run: |
-          set -euo pipefail
-          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker pull "$REF"
-          id=$(docker image inspect --format '{{.Id}}' "$REF")
-          docker save "$id" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
-          echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
-          echo "ARCHIVE=$RUNNER_TEMP/image.tar.gz" >> "$GITHUB_ENV"
       - name: Roll out rento to N2 then N1 with rollback
         run: bash .github/ci/roll.sh rento

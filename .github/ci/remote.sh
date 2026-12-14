@@ -2,8 +2,8 @@
 # Invoked over pinned SSH, once per phase. Secrets stay on the host.
 set -euo pipefail
 umask 077
-action=$1 game=$2 node=$3 revision=$4 run=$5 image=$6
-[[ $node =~ ^N[12]$ && $run =~ ^[0-9]+-[0-9]+$ && $revision =~ ^[a-f0-9]{40}$ && $image =~ ^sha256:[a-f0-9]{64}$ ]]
+action=$1 game=$2 node=$3 revision=$4 run=$5
+[[ $node =~ ^N[12]$ && $run =~ ^[0-9]+-[0-9]+$ && $revision =~ ^[a-f0-9]{40}$ ]]
 case "$game" in
  rento) port=3001; entry=server/dist/server/src/index.js; mem=384m; health=/healthz ;;
  holdem) port=3000; entry=server/dist/index.js; mem=320m; health=/play/holdem/api/health ;;
@@ -50,6 +50,10 @@ restore(){
  if docker inspect "$next" >/dev/null 2>&1; then docker rm "$next" || return 1; fi
  docker update --restart=unless-stopped "$name" && docker start "$name"
 }
+if [[ $action == activate || $action == verify ]];then
+  image=$(docker image inspect -f '{{.Id}}' "hall-$game:ci-$revision-${run%-*}")
+  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+fi
 case "$action" in
  check)
   test -r /opt/game-hall.key && test -r "runtime/$game.cfg"
@@ -97,7 +101,9 @@ case "$action" in
     if docker inspect "$name-previous" >/dev/null 2>&1;then
       prior=$(docker inspect -f '{{.Image}}' "$name-previous")
       docker rm "$name-previous"
-      docker image rm "$prior" 2>/dev/null || true
+      for tag in $(docker inspect --type image -f '{{range .RepoTags}}{{println .}}{{end}}' "$prior" 2>/dev/null);do
+        if [[ $tag == hall-"$game":ci-* ]];then docker image rm "$tag" 2>/dev/null || true;fi
+      done
     fi
     docker rename "$old" "$name-previous"
   fi

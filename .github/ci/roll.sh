@@ -3,10 +3,10 @@ set -euo pipefail
 game=$1
 [[ $game == rento || $game == holdem ]]
 run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-[[ $run =~ ^[0-9]+-[0-9]+$ && $GITHUB_SHA =~ ^[a-f0-9]{40}$ && $IMAGE_ID =~ ^sha256:[a-f0-9]{64}$ ]]
+[[ $run =~ ^[0-9]+-[0-9]+$ && $GITHUB_SHA =~ ^[a-f0-9]{40}$ ]]
 remote(){
  echo "$game / N$1 / $2"
- ssh "hall$1" "bash -s -- $2 $game N$1 $GITHUB_SHA $run $IMAGE_ID" < .github/ci/remote.sh
+ ssh "hall$1" "bash -s -- $2 $game N$1 $GITHUB_SHA $run" < .github/ci/remote.sh
 }
 # No changes before both host identities and game states have been verified.
 remote 1 check
