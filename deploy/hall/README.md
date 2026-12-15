@@ -16,7 +16,7 @@ services:
     ports: !override ["127.0.0.1:13001:3001"]
 ```
 
-两个内部服务都启用 HTTPS，使用中心机证书，证书 SAN 还要包括 127.0.0.1。保持 HALL_SSO_KEY 一致和 OPEN_GAMES=rento,holdem。按现有流程启动两个服务时在 -f deploy/docker-compose.prod.yml 后追加 -f deploy/hall.yml。CI 会自动读取覆盖文件。
+两个内部服务都启用 HTTPS，使用中心机证书，证书 SAN 还要包括 127.0.0.1。保持 HALL_SSO_KEY 一致和 OPEN_GAMES=rento,holdem,duel。按现有流程启动两个服务时在 -f deploy/docker-compose.prod.yml 后追加 -f deploy/hall.yml。CI 会自动读取覆盖文件。
 
 转发机的 node.json 使用 `{"upstream":"hall.example.org"}`，同目录 upstream.crt 放中心机的公开证书。只填写中心机地址，不要指向另一台转发机。CI 检测到 upstream.crt 后仅验证服务，新增纯转发机可以不加入游戏仓库的自动部署清单。
 
