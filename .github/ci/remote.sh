@@ -93,7 +93,8 @@ case "$action" in
     --security-opt no-new-privileges --log-opt max-size=5m --log-opt max-file=3 --memory "$mem" \
     -p "127.0.0.1:2$port:$port" -v "$PWD/tls:/internal:ro" -v "$PWD/runtime:/config:ro" \
     -v "$PWD/$game:/store" -v "$PWD/lease:/lease" -e NODE_ENV=production -e HALL_SSO_KEY \
-    -e HOST=0.0.0.0 -e PORT="$port" -e OPEN_GAMES=rento,holdem,duel -e TLS_DIR=/internal \
+    -e HOST=0.0.0.0 -e PORT="$port" -e OPEN_GAMES=rento,holdem,duel,jelly -e TLS_DIR=/internal \
+    -v "$PWD/public/updates:/desktop:ro" -e HALL_CLIENT_MANIFEST=/desktop/latest.json \
     -e TLS_CERT_FILE=/internal/cert.pem -e TLS_KEY_FILE=/internal/key.pem \
     -e HALL_CONFIG="/config/$game.cfg" --entrypoint node "$image" /app/role.mjs "$game" "$entry"
   trap 'rc=$?; trap - EXIT; if ((rc));then restore || echo "Restore failed for $node";fi;exit "$rc"' EXIT

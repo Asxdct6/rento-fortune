@@ -1,3 +1,6 @@
+import { enabledGames } from './release.js';
+import { checkDesktop,guardDesktop } from './clientPolicy.js';
+import { islands } from './islandRooms.js';
 import { worker, startFarm, transport } from './farm.js';
 import { registerHall } from './hall.js';
 import fs from 'node:fs';
@@ -85,11 +88,23 @@ async function bootstrap() {
   const roomManager = new RoomManager(worker ? link as unknown as Server : io, maps);
 
   // Every socket belongs to a logged-in account (handshake auth.token).
+  fastify.addHook('onRequest',async (req,reply)=>{
+    // The portal service also uses /me for admin verification without a desktop header.
+    if(req.url.split('?')[0]==='/api/auth/me'&&!req.headers['x-gameclient-version'])return;
+    if(!['/api/auth/login','/api/auth/register','/api/auth/me','/api/hall/ticket'].includes(req.url.split('?')[0]))return;
+    const issue=checkDesktop(req.headers);
+    if(issue)return reply.code(issue.code==='UPDATE_REQUIRED'?426:503).send(issue);
+  });
+  guardDesktop(io.of('/'),code=>roomManager.inProgress(code));
   io.use(socketAuthMiddleware(accounts));
   registerAuthRoutes(fastify, { store: accounts, rooms: roomManager, io });
   registerMapRoutes(fastify, { maps, store: mapStore, accounts, rooms: roomManager, io });
 
   registerHall(fastify, accounts, PORT);
+  if (enabledGames(process.env,PORT).ids.includes('jelly')) {
+    const count = islands(io, accounts);
+    fastify.get('/api/jelly/health', async () => ({ok:true, rooms:count(), jelly:true}));
+  }
 
   fastify.get('/healthz', async () => {
     const mem = process.memoryUsage();

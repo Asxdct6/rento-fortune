@@ -94,6 +94,12 @@ function accountOf(socket: Socket): SocketAccount | null {
 }
 
 export class RoomManager {
+  remotePlaying = (_code:string) => false;
+  inProgress(code:string){
+    const phase=this.rooms.get(code)?.state.phase;
+    return phase ? phase!=='WAITING'&&phase!=='GAME_OVER' : this.remotePlaying(code);
+  }
+
   private rooms = new Map<string, ManagedRoom>();
   private socketIndex = new Map<string, { roomCode: string; playerId: string }>();
   private gcInterval: NodeJS.Timeout;
@@ -590,6 +596,8 @@ export class RoomManager {
     const account = accountOf(socket);
     if (!account) return null;
     for (const room of this.rooms.values()) {
+      const code=room.state.roomCode;
+      if(socket.data?.blockedMatches?.includes(code)||(socket.data?.resumeOnly && socket.data.resumeOnly!==code))continue;
       for (const [playerId, accountId] of room.accounts) {
         if (accountId !== account.id || room.sockets.has(playerId) || room.leftHumans.has(playerId)) continue;
         const player = room.state.players.find((p) => p.id === playerId && !p.isAI);

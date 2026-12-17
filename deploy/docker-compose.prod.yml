@@ -9,9 +9,11 @@ services:
       - "3001:3001"
     environment:
       - NODE_ENV=production
+      - HALL_CLIENT_VERSION
+      - HALL_SERVER_VERSION
       - HALL_SSO_KEY=${HALL_SSO_KEY:-}
       - PORT=3001
-      - OPEN_GAMES=${OPEN_GAMES-rento,holdem,duel}
+      - OPEN_GAMES=${OPEN_GAMES-rento,holdem,duel,jelly}
       - RENTO_PUBLIC_PORT=${RENTO_PUBLIC_PORT:-3001}
       - HOLDEM_PUBLIC_PORT=${HOLDEM_PUBLIC_PORT:-3000}
       - HOST=0.0.0.0

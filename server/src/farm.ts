@@ -10,9 +10,9 @@ import type { Server, Socket } from 'socket.io';
 const load=()=>({cpu:os.loadavg()[0]/Math.max(1,os.availableParallelism()),free:os.freemem()});
 type Game='rento'|'holdem';
 type Row={roomCode:string};
-type RecordRow={code:string; accounts?:string[][]; table?:{players:any[]}; left?:string[]};
+type RecordRow={code:string; accounts?:string[][]; state?:{phase:string}; table?:{players:any[];phase?:string}; left?:string[]};
 type Manager={
-  shard:string; reserved:Set<string>; remoteRows:()=>any[]; listRooms():Row[];
+  remotePlaying:(code:string)=>boolean; shard:string; reserved:Set<string>; remoteRows:()=>any[]; listRooms():Row[];
   checkpoint():RecordRow[]; recover(rows:any[]):void;
 };
 type Config={id:string; prefix:string; origin:string; cert:string; secret:string; peer:string; peers?:string[]; quorum?:boolean; term:number};
@@ -164,6 +164,12 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
     if(saved.game!==game||saved.version!==1) throw Error('Invalid room checkpoint');
     manager.recover(saved.rows);
   }
+  manager.remotePlaying=code=>{
+    const row=all().flatMap(w=>w.rows).find(r=>r.code===code);
+    if(!row)return false;
+    return poker ? ['playing','paused'].includes(row.table?.phase??'')
+      : !!row.state && !['WAITING','GAME_OVER'].includes(row.state.phase);
+  };
   manager.remoteRows=()=>all().flatMap(w=>w.list);
   let closing=false;
   let previous='',previousCopy='',lastBundle=0;
@@ -292,7 +298,7 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
       const rid=++seq;
       requests.set(rid,{owner:w,id,event,ack,time:Date.now()});
       bound.set(id,w);
-      w.socket.emit('op',{id,event,args,seq:rid,data:{account:socket.data.account,user:socket.data.user,sessionId:socket.data.sessionId},
+      w.socket.emit('op',{id,event,args,seq:rid,data:{blockedMatches:socket.data.blockedMatches,resumeOnly:socket.data.resumeOnly,account:socket.data.account,user:socket.data.user,sessionId:socket.data.sessionId},
         auth:event==='attach'?{resume:auth?.resume,claim:auth?.claim}:{}});
     };
     socket.on('disconnect',()=>leave(id));
@@ -319,7 +325,8 @@ export function startFarm(game:Game,io:Server,dir:string,manager:Manager,registe
       dispatch(w,event,args,ack);
     });
     register(socket);
-    const owner=resume?onRemote(resume):ownsRemote;
+    const only=socket.data.resumeOnly||resume;
+    const owner=only?onRemote(only):ownsRemote;
     if(owner && socket.rooms.size===1)dispatch(owner,'attach',[]);
   });
   return ()=>({shard:cfg.id,term:cfg.term,remoteRooms:all().reduce((sum,w)=>sum+w.rows.length,0),

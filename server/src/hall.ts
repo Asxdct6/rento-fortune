@@ -9,10 +9,7 @@ export function registerHall(app: FastifyInstance, accounts: AccountStore, port:
   const enabled = /^[a-f0-9]{64}$/i.test(key);
   let directory;
   try {
-    directory = gameDirectory({
-      ...process.env,
-      OPEN_GAMES: process.env.OPEN_GAMES ?? (port === 3000 ? 'rento' : 'rento,holdem'),
-    }, port);
+    directory = gameDirectory(process.env,port);
   } catch (error) {
     console.warn('Game directory disabled:', (error as Error).message);
   }
