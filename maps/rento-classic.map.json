@@ -1,0 +1,126 @@
+{
+  "$schema": "./map.schema.json",
+  "formatVersion": 1,
+  "id": "rento-classic",
+  "name": "经典世界（Steam 标准版）",
+  "description": "复刻 Steam 端 Rento Fortune 经典 40 格标准棋盘：八大国别色区、四大交通枢纽、两座公用事业与经典机会/命运牌库，原汁原味的标准大富翁规则。",
+  "rules": {
+    "startCash": 1500,
+    "passStartBonus": 200,
+    "jailBail": 50,
+    "maxJailTurns": 3,
+    "rentScale": 1,
+    "goalNetWorth": 0,
+    "houseRules": {
+      "buildMode": "set",
+      "rentInJail": true,
+      "doubleStartOnLanding": false,
+      "auctionOnDecline": true
+    }
+  },
+  "districts": [
+    { "id": "brown", "name": "棕色区", "color": "#8B4513", "tier": 1 },
+    { "id": "light-blue", "name": "浅蓝区", "color": "#38BDF8", "tier": 2 },
+    { "id": "pink", "name": "粉色区", "color": "#EC4899", "tier": 3 },
+    { "id": "orange", "name": "橙色区", "color": "#F97316", "tier": 4 },
+    { "id": "red", "name": "红色区", "color": "#EF4444", "tier": 5 },
+    { "id": "yellow", "name": "黄色区", "color": "#EAB308", "tier": 6 },
+    { "id": "green", "name": "绿色区", "color": "#16A34A", "tier": 7 },
+    { "id": "dark-blue", "name": "深蓝区", "color": "#1D4ED8", "tier": 8 }
+  ],
+  "tiles": [
+    { "id": "go", "type": "start", "name": "起点 GO", "at": [0, 0] },
+    { "id": "south-africa", "type": "property", "name": "南非", "district": "brown", "price": 60, "houseCost": 50, "rent": [2, 10, 30, 90, 160, 250], "at": [1, 0] },
+    { "id": "fate-1", "type": "fate", "name": "公益基金", "at": [2, 0] },
+    { "id": "egypt", "type": "property", "name": "埃及", "district": "brown", "price": 60, "houseCost": 50, "rent": [4, 20, 60, 180, 320, 450], "at": [3, 0] },
+    { "id": "income-tax", "type": "tax", "name": "所得税", "amount": 200, "at": [4, 0] },
+    { "id": "station-north", "type": "transit", "name": "国际铁路", "price": 200, "rent": [25, 50, 100, 200], "at": [5, 0] },
+    { "id": "greece", "type": "property", "name": "希腊", "district": "light-blue", "price": 100, "houseCost": 50, "rent": [6, 30, 90, 270, 400, 550], "at": [6, 0] },
+    { "id": "chance-1", "type": "chance", "name": "机会", "at": [7, 0] },
+    { "id": "italy", "type": "property", "name": "意大利", "district": "light-blue", "price": 100, "houseCost": 50, "rent": [6, 30, 90, 270, 400, 550], "at": [8, 0] },
+    { "id": "spain", "type": "property", "name": "西班牙", "district": "light-blue", "price": 120, "houseCost": 50, "rent": [8, 40, 100, 300, 450, 600], "at": [9, 0] },
+    { "id": "jail", "type": "jail", "name": "监狱 / 探监", "at": [10, 0] },
+
+    { "id": "argentina", "type": "property", "name": "阿根廷", "district": "pink", "price": 140, "houseCost": 100, "rent": [10, 50, 150, 450, 625, 750], "at": [10, 1] },
+    { "id": "electric-co", "type": "utility", "name": "电力公司", "price": 150, "at": [10, 2] },
+    { "id": "chile", "type": "property", "name": "智利", "district": "pink", "price": 140, "houseCost": 100, "rent": [10, 50, 150, 450, 625, 750], "at": [10, 3] },
+    { "id": "brazil", "type": "property", "name": "巴西", "district": "pink", "price": 160, "houseCost": 100, "rent": [12, 60, 180, 500, 700, 900], "at": [10, 4] },
+    { "id": "station-east", "type": "transit", "name": "远洋港口", "price": 200, "rent": [25, 50, 100, 200], "at": [10, 5] },
+    { "id": "india", "type": "property", "name": "印度", "district": "orange", "price": 180, "houseCost": 100, "rent": [14, 70, 200, 550, 750, 950], "at": [10, 6] },
+    { "id": "fate-2", "type": "fate", "name": "公益基金", "at": [10, 7] },
+    { "id": "china", "type": "property", "name": "中国", "district": "orange", "price": 180, "houseCost": 100, "rent": [14, 70, 200, 550, 750, 950], "at": [10, 8] },
+    { "id": "japan", "type": "property", "name": "日本", "district": "orange", "price": 200, "houseCost": 100, "rent": [16, 80, 220, 600, 800, 1000], "at": [10, 9] },
+    { "id": "free-parking", "type": "rest", "name": "免费停车", "description": "免费停车休息区：开启税金奖池规则时，停在此格可独揽全部累积税款。", "at": [10, 10] },
+
+    { "id": "uk", "type": "property", "name": "英国", "district": "red", "price": 220, "houseCost": 150, "rent": [18, 90, 250, 700, 875, 1050], "at": [9, 10] },
+    { "id": "chance-2", "type": "chance", "name": "机会", "at": [8, 10] },
+    { "id": "germany", "type": "property", "name": "德国", "district": "red", "price": 220, "houseCost": 150, "rent": [18, 90, 250, 700, 875, 1050], "at": [7, 10] },
+    { "id": "france", "type": "property", "name": "法国", "district": "red", "price": 240, "houseCost": 150, "rent": [20, 100, 300, 750, 925, 1100], "at": [6, 10] },
+    { "id": "station-south", "type": "transit", "name": "环球航站", "price": 200, "rent": [25, 50, 100, 200], "at": [5, 10] },
+    { "id": "australia", "type": "property", "name": "澳大利亚", "district": "yellow", "price": 260, "houseCost": 150, "rent": [22, 110, 330, 800, 975, 1150], "at": [4, 10] },
+    { "id": "canada", "type": "property", "name": "加拿大", "district": "yellow", "price": 260, "houseCost": 150, "rent": [22, 110, 330, 800, 975, 1150], "at": [3, 10] },
+    { "id": "water-works", "type": "utility", "name": "自来水厂", "price": 150, "at": [2, 10] },
+    { "id": "mexico", "type": "property", "name": "墨西哥", "district": "yellow", "price": 280, "houseCost": 150, "rent": [24, 120, 360, 850, 1025, 1200], "at": [1, 10] },
+    { "id": "go-to-jail", "type": "go_to_jail", "name": "直接入狱", "at": [0, 10] },
+
+    { "id": "south-korea", "type": "property", "name": "韩国", "district": "green", "price": 300, "houseCost": 200, "rent": [26, 130, 390, 900, 1100, 1275], "at": [0, 9] },
+    { "id": "saudi-arabia", "type": "property", "name": "沙特阿拉伯", "district": "green", "price": 300, "houseCost": 200, "rent": [26, 130, 390, 900, 1100, 1275], "at": [0, 8] },
+    { "id": "fate-3", "type": "fate", "name": "公益基金", "at": [0, 7] },
+    { "id": "russia", "type": "property", "name": "俄罗斯", "district": "green", "price": 320, "houseCost": 200, "rent": [28, 150, 450, 1000, 1200, 1400], "at": [0, 6] },
+    { "id": "station-west", "type": "transit", "name": "都市地铁", "price": 200, "rent": [25, 50, 100, 200], "at": [0, 5] },
+    { "id": "chance-wheel", "type": "chance", "name": "幸运事件", "description": "Rento 经典幸运格：抽取一张机会卡！", "at": [0, 4] },
+    { "id": "switzerland", "type": "property", "name": "瑞士", "district": "dark-blue", "price": 350, "houseCost": 200, "rent": [35, 175, 500, 1100, 1300, 1500], "at": [0, 3] },
+    { "id": "luxury-tax", "type": "tax", "name": "豪华税", "amount": 100, "at": [0, 2] },
+    { "id": "usa", "type": "property", "name": "美国", "district": "dark-blue", "price": 400, "houseCost": 200, "rent": [50, 200, 600, 1400, 1700, 2000], "at": [0, 1] }
+  ],
+  "routes": [
+    {
+      "id": "classic-ring",
+      "name": "标准环线",
+      "loop": true,
+      "tiles": [
+        "go", "south-africa", "fate-1", "egypt", "income-tax", "station-north", "greece", "chance-1", "italy", "spain",
+        "jail", "argentina", "electric-co", "chile", "brazil", "station-east", "india", "fate-2", "china", "japan",
+        "free-parking", "uk", "chance-2", "germany", "france", "station-south", "australia", "canada", "water-works", "mexico",
+        "go-to-jail", "south-korea", "saudi-arabia", "fate-3", "russia", "station-west", "chance-wheel", "switzerland", "luxury-tax", "usa"
+      ]
+    }
+  ],
+  "decks": {
+    "chance": [
+      { "id": "ch-go", "title": "直达起点", "text": "前进至起点（GO），领取 $200。", "effect": { "kind": "move_to", "tile": "go", "collectStartBonus": true } },
+      { "id": "ch-france", "title": "巴黎之旅", "text": "前往法国；若经过起点，领取 $200。", "effect": { "kind": "move_to", "tile": "france", "collectStartBonus": true } },
+      { "id": "ch-argentina", "title": "漫步南美", "text": "前往阿根廷；若经过起点，领取 $200。", "effect": { "kind": "move_to", "tile": "argentina", "collectStartBonus": true } },
+      { "id": "ch-usa", "title": "华尔街之行", "text": "前往美国；若经过起点，领取 $200。", "effect": { "kind": "move_to", "tile": "usa", "collectStartBonus": true } },
+      { "id": "ch-rail", "title": "搭乘国际铁路", "text": "前往最近的交通枢纽；若已有主人，按双倍车票付费。", "effect": { "kind": "move_nearest", "tileType": "transit", "rentMultiplier": 2 } },
+      { "id": "ch-util", "title": "考察公用事业", "text": "前往最近的公用事业；若已有主人，按骰子点数 ×10 付费。", "effect": { "kind": "move_nearest", "tileType": "utility", "rentMultiplier": 10 } },
+      { "id": "ch-dividend", "title": "银行派息", "text": "银行向你支付股息 $50。", "effect": { "kind": "gain", "amount": 50 } },
+      { "id": "ch-jail-free", "title": "免费出狱卡", "text": "获得一张免费出狱卡，可保留或参与交易。", "effect": { "kind": "jail_free" } },
+      { "id": "ch-back-3", "title": "后退 3 步", "text": "道路施工，沿来路后退 3 格。", "effect": { "kind": "move_steps", "steps": -3 } },
+      { "id": "ch-jail", "title": "直接入狱", "text": "立刻入狱，不得经过起点领取 $200。", "effect": { "kind": "go_to_jail" } },
+      { "id": "ch-repairs", "title": "房屋常规修缮", "text": "每栋房子支付 $25，每座酒店支付 $100。", "effect": { "kind": "repairs", "perHouse": 25, "perHotel": 100 } },
+      { "id": "ch-speed", "title": "超速罚单", "text": "缴纳交通超速罚款 $15。", "effect": { "kind": "pay", "amount": 15 } },
+      { "id": "ch-north-station", "title": "乘坐国际铁路", "text": "前往国际铁路，若经过起点则领取 $200。", "effect": { "kind": "move_to", "tile": "station-north", "collectStartBonus": true } },
+      { "id": "ch-chairman", "title": "当选董事会主席", "text": "向每位玩家支付 $50。", "effect": { "kind": "pay_each", "amount": 50 } },
+      { "id": "ch-bond", "title": "地产债券到期", "text": "收回 $150 投资收益。", "effect": { "kind": "gain", "amount": 150 } }
+    ],
+    "fate": [
+      { "id": "cc-go", "title": "直达起点", "text": "前进至起点（GO），领取 $200。", "effect": { "kind": "move_to", "tile": "go", "collectStartBonus": true } },
+      { "id": "cc-bank-err", "title": "银行结算红利", "text": "银行多算了一笔收益，你获得 $200。", "effect": { "kind": "gain", "amount": 200 } },
+      { "id": "cc-doctor", "title": "医疗诊疗费", "text": "支付医疗账单 $50。", "effect": { "kind": "pay", "amount": 50 } },
+      { "id": "cc-stock", "title": "抛售股票收益", "text": "抛售持股获利 $50。", "effect": { "kind": "gain", "amount": 50 } },
+      { "id": "cc-jail-free", "title": "免费出狱卡", "text": "获得一张免费出狱卡，可保留或参与交易。", "effect": { "kind": "jail_free" } },
+      { "id": "cc-jail", "title": "直接入狱", "text": "立刻入狱，不得经过起点领取 $200。", "effect": { "kind": "go_to_jail" } },
+      { "id": "cc-holiday", "title": "节日基金到期", "text": "领取节日基金 $100。", "effect": { "kind": "gain", "amount": 100 } },
+      { "id": "cc-tax-refund", "title": "个税退税", "text": "获得个人所得税退税 $20。", "effect": { "kind": "gain", "amount": 20 } },
+      { "id": "cc-birthday", "title": "生日礼金", "text": "今天是你的生日，每位玩家向你赠送 $10。", "effect": { "kind": "collect_from_each", "amount": 10 } },
+      { "id": "cc-insurance", "title": "寿险到期兑付", "text": "获得 $100 保单满期金。", "effect": { "kind": "gain", "amount": 100 } },
+      { "id": "cc-hospital", "title": "住院费用", "text": "支付住院费用 $100。", "effect": { "kind": "pay", "amount": 100 } },
+      { "id": "cc-school", "title": "缴纳学费", "text": "支付进修学费 $50。", "effect": { "kind": "pay", "amount": 50 } },
+      { "id": "cc-consult", "title": "咨询顾问费", "text": "收到项目咨询费 $25。", "effect": { "kind": "gain", "amount": 25 } },
+      { "id": "cc-repairs", "title": "街道市政修缮", "text": "每栋房子支付 $40，每座酒店支付 $115。", "effect": { "kind": "repairs", "perHouse": 40, "perHotel": 115 } },
+      { "id": "cc-beauty", "title": "城市嘉年华奖金", "text": "获得嘉年华亚军奖金 $10。", "effect": { "kind": "gain", "amount": 10 } },
+      { "id": "cc-inherit", "title": "遗产继承", "text": "继承一笔 $100 遗产。", "effect": { "kind": "gain", "amount": 100 } }
+    ]
+  }
+}
